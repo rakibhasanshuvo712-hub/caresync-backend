@@ -1,0 +1,34 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  getAdminAnalytics,
+  getAdminDoctors,
+  getAdminTransactions,
+  getAdminUsers,
+  updateUserRole,
+  verifyDoctor,
+} from '../controllers/admin.controller';
+import { authenticate, authorize } from '../middleware/auth';
+import { validateBody } from '../middleware/validate';
+
+const router = Router();
+
+const verifySchema = z.object({
+  verificationStatus: z.enum(['pending', 'verified', 'rejected', 'suspended']),
+  isVerified: z.boolean().optional(),
+});
+
+const roleSchema = z.object({
+  role: z.enum(['user', 'operator', 'admin']),
+});
+
+router.use(authenticate, authorize('admin'));
+
+router.get('/analytics', getAdminAnalytics);
+router.get('/doctors', getAdminDoctors);
+router.patch('/doctors/:id/verify', validateBody(verifySchema), verifyDoctor);
+router.get('/users', getAdminUsers);
+router.patch('/users/:id/role', validateBody(roleSchema), updateUserRole);
+router.get('/transactions', getAdminTransactions);
+
+export const adminRoutes = router;
