@@ -1,0 +1,49 @@
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const parseBoolean = (val: string | undefined, fallback = false): boolean => {
+  if (val === undefined) return fallback;
+  return val.toLowerCase() === 'true';
+};
+
+export const env = {
+  nodeEnv: process.env.NODE_ENV || 'development',
+  isProduction: process.env.NODE_ENV === 'production',
+  port: Number(process.env.PORT) || 5000,
+  mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/caresync',
+  jwtSecret:
+    process.env.JWT_SECRET || 'caresync-dev-secret-change-in-production',
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  clientUrl: (process.env.CLIENT_URL || 'http://localhost:3000').replace(
+    /\/+$/,
+    '',
+  ),
+  serverUrl: (process.env.SERVER_URL || 'http://localhost:5000').replace(
+    /\/+$/,
+    '',
+  ),
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  sslcommerz: {
+    storeId: process.env.SSLCOMMERZ_STORE_ID || '',
+    storePass:
+      process.env.SSLCOMMERZ_STORE_PASS ||
+      process.env.SSLCOMMERZ_STORE_PASSWD ||
+      '',
+    isLive: parseBoolean(process.env.SSLCOMMERZ_IS_LIVE, false),
+  },
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+  },
+  admin: {
+    email: (process.env.ADMIN_EMAIL || 'admin@caresync.com').toLowerCase(),
+    password: process.env.ADMIN_PASSWORD || 'Admin@1234',
+  },
+};
+
+export const allowedOrigins = [
+  'http://localhost:3000',
+  'https://caresync-health.vercel.app',
+  ...env.clientUrl.split(',').map((s) => s.trim().replace(/\/+$/, '')),
+].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
