@@ -2,6 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import mongoose from 'mongoose';
 import morgan from 'morgan';
 import { allowedOrigins, env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
@@ -17,6 +18,7 @@ import { paymentRoutes } from './routes/payment.routes';
 import { reviewRoutes } from './routes/review.routes';
 import { slotRoutes } from './routes/slot.routes';
 import { supportRoutes } from './routes/support.routes';
+import { uploadRoutes } from './routes/upload.routes';
 import { userRoutes } from './routes/user.routes';
 
 const app = express();
@@ -61,11 +63,10 @@ app.get('/', (_req, res) => {
 });
 
 app.get('/api/health', (_req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
   res.json({
-    success: true,
     status: 'ok',
-    environment: env.nodeEnv,
-    timestamp: new Date().toISOString(),
+    db: dbConnected ? 'connected' : 'disconnected',
   });
 });
 
@@ -81,6 +82,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

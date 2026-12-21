@@ -35,3 +35,15 @@ export const aiLimiter = rateLimit({
     code: 'AI_RATE_LIMITED',
   },
 });
+
+export const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many file uploads. Please try again later.',
+    code: 'UPLOAD_RATE_LIMITED',
+  },
+});

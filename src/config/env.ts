@@ -7,6 +7,11 @@ const parseBoolean = (val: string | undefined, fallback = false): boolean => {
   return val.toLowerCase() === 'true';
 };
 
+const rawClientUrls = (process.env.CLIENT_URL || 'http://localhost:3000')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
@@ -15,10 +20,7 @@ export const env = {
   jwtSecret:
     process.env.JWT_SECRET || 'caresync-dev-secret-change-in-production',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  clientUrl: (process.env.CLIENT_URL || 'http://localhost:3000').replace(
-    /\/+$/,
-    '',
-  ),
+  clientUrl: rawClientUrls[0] || 'http://localhost:3000',
   serverUrl: (process.env.SERVER_URL || 'http://localhost:5000').replace(
     /\/+$/,
     '',
@@ -40,10 +42,11 @@ export const env = {
     email: (process.env.ADMIN_EMAIL || 'admin@caresync.com').toLowerCase(),
     password: process.env.ADMIN_PASSWORD || 'Admin@1234',
   },
+  imgbbApiKey: process.env.IMGBB_API_KEY || '',
 };
 
 export const allowedOrigins = [
   'http://localhost:3000',
   'https://caresync-health.vercel.app',
-  ...env.clientUrl.split(',').map((s) => s.trim().replace(/\/+$/, '')),
+  ...rawClientUrls,
 ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
