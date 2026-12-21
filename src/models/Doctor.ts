@@ -19,6 +19,7 @@ export interface IDoctor extends Document {
   consultationFee: number;
   rating: number;
   reviewCount: number;
+  languages: string[];
   bio: string;
   consultationModes: ConsultationMode[];
   isVerified: boolean;
@@ -51,6 +52,7 @@ const doctorSchema = new Schema<IDoctor>(
     consultationFee: { type: Number, required: true, min: 0, index: true },
     rating: { type: Number, default: 4.8, min: 0, max: 5 },
     reviewCount: { type: Number, default: 0, min: 0 },
+    languages: { type: [String], default: ['English', 'Bengali'] },
     bio: { type: String, default: '', maxlength: 2000 },
     consultationModes: {
       type: [String],

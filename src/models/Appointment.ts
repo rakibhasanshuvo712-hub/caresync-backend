@@ -53,6 +53,8 @@ export interface IAppointment extends Document {
   transactionId?: string;
   prescription: IPrescriptionItem[];
   consultationNotes?: string;
+  rating?: number;
+  feedback?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -151,6 +153,8 @@ const appointmentSchema = new Schema<IAppointment>(
       default: [],
     },
     consultationNotes: { type: String, default: '', maxlength: 4000 },
+    rating: { type: Number, min: 1, max: 5 },
+    feedback: { type: String, trim: true, maxlength: 1000 },
   },
   {
     timestamps: true,

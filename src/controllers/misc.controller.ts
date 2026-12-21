@@ -27,7 +27,7 @@ export const createSupportTicket = asyncHandler(async (req, res) => {
     email,
     subject,
     message,
-    status: 'Open',
+    status: 'open',
   });
   res.status(201).json({ ticket });
 });

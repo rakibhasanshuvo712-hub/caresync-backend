@@ -15,6 +15,7 @@ export interface ITimeSlot extends Document {
   consultationFee: number;
   mode: ConsultationMode;
   status: SlotStatus;
+  appointmentId?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -67,6 +68,10 @@ const timeSlotSchema = new Schema<ITimeSlot>(
       enum: ['Available', 'Reserved', 'Booked', 'Blocked'],
       default: 'Available',
       index: true,
+    },
+    appointmentId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Appointment',
     },
   },
   {

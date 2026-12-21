@@ -6,7 +6,7 @@ export interface ISupportTicket extends Document {
   email: string;
   subject: string;
   message: string;
-  status: 'Open' | 'In-Review' | 'Resolved' | 'Closed';
+  status: 'open' | 'resolved';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,8 +19,8 @@ const supportTicketSchema = new Schema<ISupportTicket>(
     message: { type: String, required: true, trim: true, maxlength: 3000 },
     status: {
       type: String,
-      enum: ['Open', 'In-Review', 'Resolved', 'Closed'],
-      default: 'Open',
+      enum: ['open', 'resolved'],
+      default: 'open',
     },
   },
   {

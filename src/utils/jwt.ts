@@ -18,7 +18,7 @@ export const AUTH_COOKIE_NAME = 'caresync_token';
 export const getCookieOptions = () => ({
   httpOnly: true,
   secure: env.isProduction,
-  sameSite: 'lax' as const,
+  sameSite: (env.isProduction ? 'none' : 'lax') as 'none' | 'lax',
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   path: '/',
 });
