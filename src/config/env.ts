@@ -27,12 +27,20 @@ export const env = {
   ),
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   sslcommerz: {
-    storeId: process.env.SSLCOMMERZ_STORE_ID || '',
+    storeId:
+      process.env.SSL_COMMERZ_STORE_ID ||
+      process.env.SSLCOMMERZ_STORE_ID ||
+      '',
     storePass:
+      process.env.SSL_COMMERZ_STORE_PASSWORD ||
+      process.env.SSL_COMMERZ_STORE_PASS ||
       process.env.SSLCOMMERZ_STORE_PASS ||
       process.env.SSLCOMMERZ_STORE_PASSWD ||
       '',
-    isLive: parseBoolean(process.env.SSLCOMMERZ_IS_LIVE, false),
+    isLive: parseBoolean(
+      process.env.SSL_COMMERZ_IS_LIVE ?? process.env.SSLCOMMERZ_IS_LIVE,
+      false,
+    ),
   },
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',

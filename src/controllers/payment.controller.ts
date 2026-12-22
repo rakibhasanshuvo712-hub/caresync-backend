@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { Types } from 'mongoose';
 import { env } from '../config/env';
 import { Appointment } from '../models/Appointment';
@@ -8,9 +7,32 @@ import {
   finalizePaidTransaction,
   getSslBaseUrl,
   markTransactionFailedOrCancelled,
+  verifySslTransaction,
 } from '../services/payment.service';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
+
+const getCallbackPayload = (req: {
+  query: Record<string, unknown>;
+  body: unknown;
+}): Record<string, unknown> => ({
+  ...(req.query || {}),
+  ...(req.body && typeof req.body === 'object'
+    ? (req.body as Record<string, unknown>)
+    : {}),
+});
+
+const buildSuccessRedirect = (
+  tranId: string,
+  bookingReference: string,
+  appointmentId: string,
+) =>
+  `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(tranId)}` +
+  `&ref=${encodeURIComponent(bookingReference)}` +
+  `&appointmentId=${encodeURIComponent(appointmentId)}`;
+
+const buildFailRedirect = (reason: string) =>
+  `${env.clientUrl}/payment/fail?reason=${encodeURIComponent(reason)}`;
 
 export const initPayment = asyncHandler(async (req, res) => {
   const { appointmentId } = req.body as { appointmentId: string };
@@ -19,26 +41,62 @@ export const initPayment = asyncHandler(async (req, res) => {
   }
 
   const appointment = await Appointment.findById(appointmentId);
-  if (!appointment) throw new AppError('Appointment not found', 404);
+  if (!appointment) {
+    throw new AppError('Appointment not found', 404, 'NOT_FOUND');
+  }
 
   if (
     req.user!.role !== 'admin' &&
     appointment.patientId.toString() !== req.user!.userId
   ) {
-    throw new AppError('Not authorized to pay for this appointment.', 403, 'FORBIDDEN');
+    throw new AppError(
+      'Not authorized to pay for this appointment.',
+      403,
+      'FORBIDDEN',
+    );
   }
 
   if (appointment.paymentStatus === 'Paid') {
     throw new AppError('Appointment is already paid.', 409, 'ALREADY_PAID');
   }
 
-  const transactionId = `CSTX-${Date.now()}-${crypto
-    .randomBytes(3)
-    .toString('hex')
-    .toUpperCase()}`;
+  if (!env.sslcommerz.storeId || !env.sslcommerz.storePass) {
+    throw new AppError(
+      'SSLCommerz credentials are not configured on the server.',
+      500,
+      'GATEWAY_NOT_CONFIGURED',
+    );
+  }
+
+  const shortId = appointment._id.toString().slice(-6).toUpperCase();
+  const tranId = `CS_${shortId}_${Date.now()}`;
+  const appointmentIdStr = appointment._id.toString();
+
+  const formData = new URLSearchParams({
+    store_id: env.sslcommerz.storeId,
+    store_passwd: env.sslcommerz.storePass,
+    total_amount: appointment.fee.toFixed(2),
+    currency: 'BDT',
+    tran_id: tranId,
+    success_url: `${env.serverUrl}/api/payments/success?tran_id=${encodeURIComponent(tranId)}&appointmentId=${encodeURIComponent(appointmentIdStr)}`,
+    fail_url: `${env.serverUrl}/api/payments/fail?tran_id=${encodeURIComponent(tranId)}&appointmentId=${encodeURIComponent(appointmentIdStr)}`,
+    cancel_url: `${env.serverUrl}/api/payments/cancel?tran_id=${encodeURIComponent(tranId)}&appointmentId=${encodeURIComponent(appointmentIdStr)}`,
+    ipn_url: `${env.serverUrl}/api/payments/ipn`,
+    shipping_method: 'NO',
+    product_name: 'Doctor Consultation',
+    product_category: 'Healthcare',
+    product_profile: 'general',
+    cus_name: appointment.patientName,
+    cus_email: appointment.patientEmail,
+    cus_phone: appointment.patientPhone || '01700000000',
+    cus_add1: 'Dhaka',
+    cus_city: 'Dhaka',
+    cus_postcode: '1212',
+    cus_country: 'Bangladesh',
+  });
 
   await Transaction.create({
-    transactionId,
+    transactionId: tranId,
     bookingReference: appointment.bookingReference,
     appointmentId: appointment._id,
     patientId: appointment.patientId,
@@ -51,140 +109,193 @@ export const initPayment = asyncHandler(async (req, res) => {
     status: 'Unpaid',
   });
 
+  appointment.transactionId = tranId;
+  await appointment.save();
+
   await TimeSlot.findOneAndUpdate(
     { _id: appointment.slotId, status: { $in: ['Available', 'Reserved'] } },
     { $set: { status: 'Reserved' } },
   );
 
-  // If SSLCommerz sandbox keys are not configured, provide a local sandbox confirm link
-  if (!env.sslcommerz.storeId || !env.sslcommerz.storePass) {
-    res.status(200).json({
-      paymentUrl: `${env.serverUrl}/api/payments/sslcommerz/sandbox-confirm?tran_id=${encodeURIComponent(transactionId)}`,
-      transactionId,
+  let sslRes: Response;
+  try {
+    sslRes = await fetch(`${getSslBaseUrl()}/gwprocess/v4/api.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formData.toString(),
+    });
+  } catch {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.status(502).json({
+      message: 'Failed to connect to SSLCommerz payment gateway.',
     });
     return;
   }
 
-  const formData = new URLSearchParams({
-    store_id: env.sslcommerz.storeId,
-    store_passwd: env.sslcommerz.storePass,
-    total_amount: appointment.fee.toFixed(2),
-    currency: 'BDT',
-    tran_id: transactionId,
-    success_url: `${env.serverUrl}/api/payments/sslcommerz/success?tran_id=${encodeURIComponent(transactionId)}`,
-    fail_url: `${env.serverUrl}/api/payments/sslcommerz/fail?tran_id=${encodeURIComponent(transactionId)}`,
-    cancel_url: `${env.serverUrl}/api/payments/sslcommerz/cancel?tran_id=${encodeURIComponent(transactionId)}`,
-    shipping_method: 'NO',
-    product_name: `Consultation with ${appointment.doctorName}`,
-    product_category: appointment.department,
-    product_profile: 'general',
-    cus_name: appointment.patientName,
-    cus_email: appointment.patientEmail,
-    cus_add1: 'Dhaka',
-    cus_city: 'Dhaka',
-    cus_country: 'Bangladesh',
-    cus_phone: appointment.patientPhone || '01700000000',
-  });
-
-  const sslRes = await fetch(`${getSslBaseUrl()}/gwprocess/v4/api.php`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: formData.toString(),
-  });
-
-  const sslData = (await sslRes.json()) as {
+  let sslData: {
+    status?: string;
     GatewayPageURL?: string;
     failedreason?: string;
-  };
+  } = {};
+  try {
+    sslData = (await sslRes.json()) as typeof sslData;
+  } catch {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.status(502).json({
+      message: 'Invalid response from SSLCommerz payment gateway.',
+    });
+    return;
+  }
 
-  if (!sslRes.ok || !sslData.GatewayPageURL) {
-    throw new AppError(
-      sslData.failedreason || 'Failed to initialize SSLCommerz session.',
-      502,
-      'GATEWAY_ERROR',
-    );
+  if (!sslRes.ok || sslData.status !== 'SUCCESS' || !sslData.GatewayPageURL) {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.status(sslRes.ok ? 400 : 502).json({
+      message:
+        sslData.failedreason || 'Failed to initiate SSLCommerz payment',
+    });
+    return;
   }
 
   res.status(200).json({
     paymentUrl: sslData.GatewayPageURL,
-    transactionId,
+    transactionId: tranId,
   });
 });
 
-export const sslSandboxConfirm = asyncHandler(async (req, res) => {
-  if (env.sslcommerz.storeId && env.sslcommerz.storePass) {
-    throw new AppError('Sandbox simulation disabled when keys are set.', 403);
-  }
-  const tranId = String(req.query.tran_id || '');
-  const result = await finalizePaidTransaction(tranId);
-  if (!result?.appointment) {
-    res.redirect(`${env.clientUrl}/payment/fail?reason=transaction_not_found`);
-    return;
-  }
-  const { transaction, appointment } = result;
-  res.redirect(
-    `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(transaction.transactionId)}` +
-      `&ref=${encodeURIComponent(appointment.bookingReference)}` +
-      `&appointmentId=${encodeURIComponent(appointment._id.toString())}`,
-  );
-});
-
 export const sslSuccess = asyncHandler(async (req, res) => {
-  const payload = { ...req.query, ...req.body } as Record<string, unknown>;
-  const tranId = String(payload.tran_id || '');
+  const payload = getCallbackPayload(req);
+  const tranId = String(payload.tran_id || '').trim();
+  const valId = String(payload.val_id || '').trim();
+
   if (!tranId) {
-    res.redirect(`${env.clientUrl}/payment/fail?reason=missing_tran_id`);
+    res.redirect(302, buildFailRedirect('Payment verification failed.'));
     return;
   }
 
-  const valId = typeof payload.val_id === 'string' ? payload.val_id : '';
-  if (valId && env.sslcommerz.storeId && env.sslcommerz.storePass) {
-    const verifyUrl =
-      `${getSslBaseUrl()}/validator/api/validationserverAPI.php` +
-      `?val_id=${encodeURIComponent(valId)}` +
-      `&store_id=${encodeURIComponent(env.sslcommerz.storeId)}` +
-      `&store_passwd=${encodeURIComponent(env.sslcommerz.storePass)}&format=json`;
-    const verifyRes = await fetch(verifyUrl);
-    if (verifyRes.ok) {
-      const verifyData = (await verifyRes.json()) as { status?: string };
-      if (!['VALID', 'VALIDATED'].includes(verifyData.status || '')) {
-        await markTransactionFailedOrCancelled(tranId, 'Failed');
-        res.redirect(`${env.clientUrl}/payment/fail?reason=validation_failed`);
-        return;
-      }
+  const tx = await Transaction.findOne({ transactionId: tranId });
+  if (!tx) {
+    res.redirect(302, buildFailRedirect('Payment verification failed.'));
+    return;
+  }
+
+  if (tx.status === 'Paid') {
+    const appointment = await Appointment.findById(tx.appointmentId);
+    if (!appointment) {
+      res.redirect(302, buildFailRedirect('Payment verification failed.'));
+      return;
     }
+    res.redirect(
+      302,
+      buildSuccessRedirect(
+        tx.transactionId,
+        appointment.bookingReference,
+        appointment._id.toString(),
+      ),
+    );
+    return;
+  }
+
+  const verification = await verifySslTransaction(valId, tx);
+  if (!verification.valid) {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.redirect(302, buildFailRedirect('Payment verification failed.'));
+    return;
   }
 
   const result = await finalizePaidTransaction(tranId);
   if (!result?.appointment) {
-    res.redirect(`${env.clientUrl}/payment/fail?reason=transaction_not_found`);
+    res.redirect(302, buildFailRedirect('Payment verification failed.'));
     return;
   }
 
   res.redirect(
-    `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(result.transaction.transactionId)}` +
-      `&ref=${encodeURIComponent(result.appointment.bookingReference)}` +
-      `&appointmentId=${encodeURIComponent(result.appointment._id.toString())}`,
+    302,
+    buildSuccessRedirect(
+      result.transaction.transactionId,
+      result.appointment.bookingReference,
+      result.appointment._id.toString(),
+    ),
   );
 });
 
 export const sslFail = asyncHandler(async (req, res) => {
-  const payload = { ...req.query, ...req.body } as Record<string, unknown>;
-  const tranId = String(payload.tran_id || '');
-  const reason = String(payload.error || 'payment_failed');
+  const payload = getCallbackPayload(req);
+  const tranId = String(payload.tran_id || '').trim();
+  const reason = String(
+    payload.error || 'Payment was declined by the gateway.',
+  );
+
   if (tranId) {
     await markTransactionFailedOrCancelled(tranId, 'Failed');
   }
-  res.redirect(`${env.clientUrl}/payment/fail?reason=${encodeURIComponent(reason)}`);
+
+  res.redirect(302, buildFailRedirect(reason));
 });
 
 export const sslCancel = asyncHandler(async (req, res) => {
-  const payload = { ...req.query, ...req.body } as Record<string, unknown>;
-  const tranId = String(payload.tran_id || '');
+  const payload = getCallbackPayload(req);
+  const tranId = String(payload.tran_id || '').trim();
+
   if (tranId) {
     await markTransactionFailedOrCancelled(tranId, 'Cancelled');
   }
-  res.redirect(`${env.clientUrl}/payment/cancel`);
+
+  res.redirect(302, `${env.clientUrl}/payment/cancel`);
+});
+
+export const sslIpn = asyncHandler(async (req, res) => {
+  const payload = getCallbackPayload(req);
+  const tranId = String(payload.tran_id || '').trim();
+  const valId = String(payload.val_id || '').trim();
+  const rawStatus = String(payload.status || '').toUpperCase();
+
+  if (!tranId) {
+    res.status(200).json({ received: true, processed: false });
+    return;
+  }
+
+  const tx = await Transaction.findOne({ transactionId: tranId });
+  if (!tx) {
+    res.status(200).json({ received: true, processed: false });
+    return;
+  }
+
+  // Idempotent: already Paid
+  if (tx.status === 'Paid') {
+    res.status(200).json({ received: true, status: 'Paid' });
+    return;
+  }
+
+  if (rawStatus === 'FAILED') {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.status(200).json({ received: true, status: 'Failed' });
+    return;
+  }
+
+  if (rawStatus === 'CANCELLED') {
+    await markTransactionFailedOrCancelled(tranId, 'Cancelled');
+    res.status(200).json({ received: true, status: 'Cancelled' });
+    return;
+  }
+
+  if (!valId) {
+    res.status(200).json({ received: true, processed: false });
+    return;
+  }
+
+  const verification = await verifySslTransaction(valId, tx);
+  if (!verification.valid) {
+    await markTransactionFailedOrCancelled(tranId, 'Failed');
+    res.status(200).json({
+      received: true,
+      processed: false,
+      reason: verification.reason,
+    });
+    return;
+  }
+
+  await finalizePaidTransaction(tranId);
+  res.status(200).json({ received: true, status: 'Paid' });
 });
 
 export const getMyTransactions = asyncHandler(async (req, res) => {

@@ -1,12 +1,79 @@
 import { env } from '../config/env';
 import { Appointment } from '../models/Appointment';
 import { TimeSlot } from '../models/TimeSlot';
-import { Transaction } from '../models/Transaction';
+import { type ITransaction, Transaction } from '../models/Transaction';
 
 export const getSslBaseUrl = () =>
   env.sslcommerz.isLive
     ? 'https://securepay.sslcommerz.com'
     : 'https://sandbox.sslcommerz.com';
+
+export interface SslValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+export async function verifySslTransaction(
+  valId: string,
+  tx: Pick<ITransaction, 'transactionId' | 'amount'>,
+): Promise<SslValidationResult> {
+  if (!valId) {
+    return { valid: false, reason: 'Missing val_id from gateway callback.' };
+  }
+
+  if (!env.sslcommerz.storeId || !env.sslcommerz.storePass) {
+    return { valid: false, reason: 'SSLCommerz credentials are not configured.' };
+  }
+
+  const verifyUrl =
+    `${getSslBaseUrl()}/validator/api/validationserverAPI.php` +
+    `?val_id=${encodeURIComponent(valId)}` +
+    `&store_id=${encodeURIComponent(env.sslcommerz.storeId)}` +
+    `&store_passwd=${encodeURIComponent(env.sslcommerz.storePass)}` +
+    '&format=json';
+
+  let verifyRes: Response;
+  try {
+    verifyRes = await fetch(verifyUrl);
+  } catch {
+    return { valid: false, reason: 'Failed to reach SSLCommerz validation API.' };
+  }
+
+  if (!verifyRes.ok) {
+    return { valid: false, reason: 'SSLCommerz validation request failed.' };
+  }
+
+  let verifyData: {
+    status?: string;
+    amount?: string | number;
+    currency?: string;
+    tran_id?: string;
+  };
+  try {
+    verifyData = (await verifyRes.json()) as typeof verifyData;
+  } catch {
+    return { valid: false, reason: 'Invalid JSON from SSLCommerz validation API.' };
+  }
+
+  const status = String(verifyData.status || '').toUpperCase();
+  if (status !== 'VALID' && status !== 'VALIDATED') {
+    return { valid: false, reason: `Invalid validation status: ${status || 'UNKNOWN'}.` };
+  }
+
+  if (verifyData.tran_id && verifyData.tran_id !== tx.transactionId) {
+    return { valid: false, reason: 'Transaction ID mismatch.' };
+  }
+
+  const validatedAmount = Number(verifyData.amount);
+  if (
+    !Number.isFinite(validatedAmount) ||
+    Math.abs(validatedAmount - tx.amount) > 0.01
+  ) {
+    return { valid: false, reason: 'Payment amount mismatch.' };
+  }
+
+  return { valid: true };
+}
 
 export async function finalizePaidTransaction(tranId: string) {
   const tx = await Transaction.findOne({ transactionId: tranId });
@@ -31,9 +98,10 @@ export async function finalizePaidTransaction(tranId: string) {
   );
 
   if (appointment) {
-    await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-      $set: { status: 'Booked' },
-    });
+    await TimeSlot.findOneAndUpdate(
+      { _id: appointment.slotId, status: { $in: ['Available', 'Reserved'] } },
+      { $set: { status: 'Booked' } },
+    );
   }
 
   return { transaction: tx, appointment };
@@ -56,9 +124,10 @@ export async function markTransactionFailedOrCancelled(
       await appointment.save();
 
       if (nextStatus === 'Cancelled' && appointment.status === 'Pending') {
-        await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-          $set: { status: 'Available' },
-        });
+        await TimeSlot.findOneAndUpdate(
+          { _id: appointment.slotId, status: 'Reserved' },
+          { $set: { status: 'Available' } },
+        );
       }
     }
   }
