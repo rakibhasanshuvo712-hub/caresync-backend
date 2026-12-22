@@ -56,5 +56,6 @@ export const env = {
 export const allowedOrigins = [
   'http://localhost:3000',
   'https://caresync-health.vercel.app',
+  'https://caresync-frontend-rho.vercel.app',
   ...rawClientUrls,
 ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);

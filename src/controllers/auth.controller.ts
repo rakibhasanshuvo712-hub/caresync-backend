@@ -221,7 +221,7 @@ export const logout = asyncHandler(async (_req, res) => {
   res.clearCookie(AUTH_COOKIE_NAME, {
     httpOnly: true,
     secure: env.isProduction,
-    sameSite: 'lax',
+    sameSite: env.isProduction ? 'none' : 'lax',
     path: '/',
   });
   res.status(200).json({ success: true, message: 'Logged out successfully' });
