@@ -26,24 +26,38 @@ const app = express();
 app.set('trust proxy', 1);
 
 app.use(helmet());
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-        return;
-      }
-      if (!env.isProduction) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error(`Origin ${origin} is not allowed by CORS`));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  }),
-);
+const PAYMENT_CALLBACK_PATHS = new Set([
+  '/api/payments/success',
+  '/api/payments/fail',
+  '/api/payments/cancel',
+  '/api/payments/ipn',
+]);
+
+const corsMiddleware = cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+    if (!env.isProduction) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`Origin ${origin} is not allowed by CORS`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+});
+
+app.use((req, res, next) => {
+  // Payment gateway redirects/callbacks can originate from SSLCommerz or bank ACS domains
+  if (PAYMENT_CALLBACK_PATHS.has(req.path)) {
+    next();
+    return;
+  }
+  corsMiddleware(req, res, next);
+});
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
