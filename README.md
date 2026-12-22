@@ -2,6 +2,11 @@
 
 Production-grade, modular **Node.js + Express.js + TypeScript + MongoDB (Mongoose)** REST API backend for **CareSync — Next-Gen Telehealth & Specialist Care Booking Platform**.
 
+## Live Deployment
+- **Backend API URL:** [https://caresync-backend-peach.vercel.app](https://caresync-backend-peach.vercel.app)
+- **Frontend URL:** [https://caresync-frontend-rho.vercel.app](https://caresync-frontend-rho.vercel.app)
+- **Health Check:** [https://caresync-backend-peach.vercel.app/api/health](https://caresync-backend-peach.vercel.app/api/health)
+
 ## Folder Structure
 
 ```text
@@ -64,6 +69,8 @@ src/
 
 ### Doctors (`/api/doctors` — Challenge 4)
 - `GET /?search=&department=&location=&minFee=&maxFee=&sort=rating_desc|fee_asc|fee_desc|experience_desc&page=1&limit=9&verifiedOnly=true` → `{ items, total, page, limit, totalPages }`
+- `GET /me` *(operator | admin)* → logged-in doctor's application & verification status
+- `PUT /me` *(operator | admin)* → submit or update doctor verification application
 - `GET /:id` → `{ doctor }`
 
 ### Time Slots (`/api/slots`)
@@ -84,9 +91,10 @@ src/
 
 ### Payments (`/api/payments` — SSLCommerz)
 - `POST /init` *(auth)* → `{ paymentUrl, transactionId }`
-- `POST|GET /sslcommerz/success` → verifies, marks `Paid`/`Confirmed`/`Booked`, redirects to client
-- `POST|GET /sslcommerz/fail` → marks failed, redirects to client
-- `POST|GET /sslcommerz/cancel` → marks cancelled & releases slot, redirects to client
+- `POST|GET /success` → validates via SSLCommerz, marks `Paid`/`Confirmed`/`Booked`, redirects to client
+- `POST|GET /fail` → marks failed, redirects to client
+- `POST|GET /cancel` → marks cancelled & releases slot, redirects to client
+- `POST /ipn` → idempotent server-to-server SSLCommerz webhook
 - `GET /my` *(auth)* → `{ transactions }`
 
 ### Analytics (`/api/analytics` — Challenge 1)
@@ -98,6 +106,7 @@ src/
 - `PATCH /doctors/:id/verify` → `{ verificationStatus, isVerified }`
 - `GET /users` → `{ users }`
 - `PATCH /users/:id/role` → `{ role }`
+- `PATCH /users/:id/status` → ban/unban any user (`{ isActive }`) with self-ban protection
 - `GET /transactions` → `{ transactions }`
 
 ### AI Health Assistant (`/api/ai`)
