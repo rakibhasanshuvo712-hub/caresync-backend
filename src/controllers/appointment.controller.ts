@@ -4,6 +4,7 @@ import { Appointment } from '../models/Appointment';
 import { Doctor } from '../models/Doctor';
 import { TimeSlot } from '../models/TimeSlot';
 import { User } from '../models/User';
+import { releaseExpiredReservedSlots } from '../services/payment.service';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 import { streamConsultationInvoicePdf } from '../utils/invoicePdf';
@@ -23,6 +24,8 @@ export const createAppointment = asyncHandler(async (req, res) => {
   if (!Types.ObjectId.isValid(doctorId) || !Types.ObjectId.isValid(slotId)) {
     throw new AppError('Invalid doctorId or slotId', 400, 'INVALID_ID');
   }
+
+  await releaseExpiredReservedSlots();
 
   const [patient, doctor, slot] = await Promise.all([
     User.findById(req.user!.userId).lean(),
@@ -57,7 +60,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
   // Atomic slot reservation prevents race-condition double booking
   const reservedSlot = await TimeSlot.findOneAndUpdate(
     { _id: slot._id, status: 'Available' },
-    { $set: { status: 'Reserved' } },
+    { $set: { status: 'Reserved', reservedAt: new Date() } },
     { new: true },
   );
 
@@ -168,7 +171,7 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
   await appointment.save();
 
   await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-    $set: { status: 'Available' },
+    $set: { status: 'Available', reservedAt: null },
   });
 
   res.status(200).json({ appointment });
@@ -201,7 +204,7 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
 
   if (status === 'Cancelled') {
     await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-      $set: { status: 'Available' },
+      $set: { status: 'Available', reservedAt: null },
     });
   }
 
