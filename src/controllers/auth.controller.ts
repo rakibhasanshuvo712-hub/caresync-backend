@@ -29,6 +29,9 @@ export const register = asyncHandler(async (req, res) => {
     );
   }
 
+  const assignedRole: 'user' | 'operator' =
+    role === 'operator' ? 'operator' : 'user';
+
   const passwordHash = await bcrypt.hash(password, 10);
   const avatarUrl =
     avatar ||
@@ -38,12 +41,12 @@ export const register = asyncHandler(async (req, res) => {
     name,
     email,
     passwordHash,
-    role,
+    role: assignedRole,
     avatar: avatarUrl,
     authProvider: 'local',
   });
 
-  if (role === 'operator') {
+  if (assignedRole === 'operator') {
     await Doctor.create({
       userId: user._id,
       name: user.name,
@@ -116,7 +119,13 @@ export const googleAuth = asyncHandler(async (req, res) => {
   };
 
   let payload:
-    | { sub?: string; email?: string; name?: string; picture?: string }
+    | {
+        sub?: string;
+        email?: string;
+        email_verified?: boolean | string;
+        name?: string;
+        picture?: string;
+      }
     | undefined;
 
   if (googleClient) {
@@ -134,15 +143,29 @@ export const googleAuth = asyncHandler(async (req, res) => {
       );
     }
   } else {
-    const verifyRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
-    );
+    let verifyRes: Response;
+    try {
+      verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      );
+    } catch {
+      throw new AppError(
+        'Unable to verify Google ID token.',
+        401,
+        'INVALID_GOOGLE_TOKEN',
+      );
+    }
     if (!verifyRes.ok) {
-      throw new AppError('Invalid Google ID token.', 401, 'INVALID_GOOGLE_TOKEN');
+      throw new AppError(
+        'Invalid or expired Google ID token.',
+        401,
+        'INVALID_GOOGLE_TOKEN',
+      );
     }
     payload = (await verifyRes.json()) as {
       sub?: string;
       email?: string;
+      email_verified?: boolean | string;
       name?: string;
       picture?: string;
     };
@@ -151,6 +174,16 @@ export const googleAuth = asyncHandler(async (req, res) => {
   if (!payload?.email) {
     throw new AppError(
       'Unable to extract email from Google ID token.',
+      401,
+      'INVALID_GOOGLE_TOKEN',
+    );
+  }
+
+  const isEmailVerified =
+    payload.email_verified === true || payload.email_verified === 'true';
+  if (!isEmailVerified) {
+    throw new AppError(
+      'Google account email is not verified.',
       401,
       'INVALID_GOOGLE_TOKEN',
     );

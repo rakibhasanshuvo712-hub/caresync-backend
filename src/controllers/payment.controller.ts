@@ -6,7 +6,9 @@ import { Transaction } from '../models/Transaction';
 import {
   finalizePaidTransaction,
   getSslBaseUrl,
+  logPaymentEvent,
   markTransactionFailedOrCancelled,
+  releaseExpiredReservedSlots,
   verifySslTransaction,
 } from '../services/payment.service';
 import { AppError } from '../utils/AppError';
@@ -61,12 +63,17 @@ export const initPayment = asyncHandler(async (req, res) => {
   }
 
   if (!env.sslcommerz.storeId || !env.sslcommerz.storePass) {
+    logPaymentEvent('error', 'init_missing_credentials', {
+      appointmentId,
+    });
     throw new AppError(
       'SSLCommerz credentials are not configured on the server.',
       500,
       'GATEWAY_NOT_CONFIGURED',
     );
   }
+
+  await releaseExpiredReservedSlots();
 
   const shortId = appointment._id.toString().slice(-6).toUpperCase();
   const tranId = `CS_${shortId}_${Date.now()}`;
@@ -114,7 +121,7 @@ export const initPayment = asyncHandler(async (req, res) => {
 
   await TimeSlot.findOneAndUpdate(
     { _id: appointment.slotId, status: { $in: ['Available', 'Reserved'] } },
-    { $set: { status: 'Reserved' } },
+    { $set: { status: 'Reserved', reservedAt: new Date() } },
   );
 
   let sslRes: Response;
@@ -124,7 +131,12 @@ export const initPayment = asyncHandler(async (req, res) => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: formData.toString(),
     });
-  } catch {
+  } catch (err) {
+    logPaymentEvent('error', 'init_network_error', {
+      tranId,
+      appointmentId: appointmentIdStr,
+      error: err instanceof Error ? err.message : String(err),
+    });
     await markTransactionFailedOrCancelled(tranId, 'Failed');
     res.status(502).json({
       message: 'Failed to connect to SSLCommerz payment gateway.',
@@ -139,7 +151,13 @@ export const initPayment = asyncHandler(async (req, res) => {
   } = {};
   try {
     sslData = (await sslRes.json()) as typeof sslData;
-  } catch {
+  } catch (err) {
+    logPaymentEvent('error', 'init_invalid_json', {
+      tranId,
+      appointmentId: appointmentIdStr,
+      httpStatus: sslRes.status,
+      error: err instanceof Error ? err.message : String(err),
+    });
     await markTransactionFailedOrCancelled(tranId, 'Failed');
     res.status(502).json({
       message: 'Invalid response from SSLCommerz payment gateway.',
@@ -148,6 +166,13 @@ export const initPayment = asyncHandler(async (req, res) => {
   }
 
   if (!sslRes.ok || sslData.status !== 'SUCCESS' || !sslData.GatewayPageURL) {
+    logPaymentEvent('error', 'init_rejected', {
+      tranId,
+      appointmentId: appointmentIdStr,
+      httpStatus: sslRes.status,
+      gatewayStatus: sslData.status || 'UNKNOWN',
+      failedReason: sslData.failedreason || null,
+    });
     await markTransactionFailedOrCancelled(tranId, 'Failed');
     res.status(sslRes.ok ? 400 : 502).json({
       message:
@@ -155,6 +180,12 @@ export const initPayment = asyncHandler(async (req, res) => {
     });
     return;
   }
+
+  logPaymentEvent('info', 'init_success', {
+    tranId,
+    appointmentId: appointmentIdStr,
+    amount: appointment.fee,
+  });
 
   res.status(200).json({
     paymentUrl: sslData.GatewayPageURL,
@@ -197,6 +228,12 @@ export const sslSuccess = asyncHandler(async (req, res) => {
 
   const verification = await verifySslTransaction(valId, tx);
   if (!verification.valid) {
+    logPaymentEvent('warn', 'callback_validation_failed', {
+      source: 'success',
+      tranId,
+      hasValId: Boolean(valId),
+      reason: verification.reason || 'unknown',
+    });
     await markTransactionFailedOrCancelled(tranId, 'Failed');
     res.redirect(302, buildFailRedirect('Payment verification failed.'));
     return;
@@ -285,6 +322,12 @@ export const sslIpn = asyncHandler(async (req, res) => {
 
   const verification = await verifySslTransaction(valId, tx);
   if (!verification.valid) {
+    logPaymentEvent('warn', 'callback_validation_failed', {
+      source: 'ipn',
+      tranId,
+      hasValId: Boolean(valId),
+      reason: verification.reason || 'unknown',
+    });
     await markTransactionFailedOrCancelled(tranId, 'Failed');
     res.status(200).json({
       received: true,

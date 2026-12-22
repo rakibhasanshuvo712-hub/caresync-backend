@@ -1,10 +1,13 @@
 import { type FilterQuery, Types } from 'mongoose';
 import { Doctor } from '../models/Doctor';
 import { type ITimeSlot, TimeSlot } from '../models/TimeSlot';
+import { releaseExpiredReservedSlots } from '../services/payment.service';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 
 export const listSlots = asyncHandler(async (req, res) => {
+  await releaseExpiredReservedSlots();
+
   const { doctorId, date, mode, status } = req.query as Record<
     string,
     string | undefined
@@ -33,6 +36,8 @@ export const listSlots = asyncHandler(async (req, res) => {
 });
 
 export const getMySlots = asyncHandler(async (req, res) => {
+  await releaseExpiredReservedSlots();
+
   const filter: FilterQuery<ITimeSlot> =
     req.user!.role === 'admin'
       ? {}

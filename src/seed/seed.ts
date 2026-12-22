@@ -59,7 +59,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Farhana Rahman',
     email: 'farhana.rahman@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Farhana+Rahman&background=0D9488&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-farhana.jpg',
     department: 'Cardiology',
     specialty: 'Interventional Cardiologist',
     qualifications: ['MBBS', 'MD (Cardiology)', 'FACC'],
@@ -77,7 +77,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Tanvir Ahmed',
     email: 'tanvir.ahmed@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Tanvir+Ahmed&background=0284C7&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-tanvir.jpg',
     department: 'Neurology',
     specialty: 'Consultant Neurologist',
     qualifications: ['MBBS', 'FCPS (Medicine)', 'MD (Neurology)'],
@@ -95,7 +95,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Nusrat Jahan',
     email: 'nusrat.jahan@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Nusrat+Jahan&background=10B981&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-nusrat.jpg',
     department: 'Pediatrics',
     specialty: 'Pediatric & Neonatal Specialist',
     qualifications: ['MBBS', 'DCH', 'FCPS (Pediatrics)'],
@@ -113,7 +113,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Rafiqul Islam',
     email: 'rafiqul.islam@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Rafiqul+Islam&background=6366F1&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-rafiqul.jpg',
     department: 'Dermatology',
     specialty: 'Clinical Dermatologist',
     qualifications: ['MBBS', 'DDV', 'MD (Dermatology)'],
@@ -131,7 +131,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Mahmudul Hasan',
     email: 'mahmudul.hasan@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Mahmudul+Hasan&background=0F766E&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-mahmudul.jpg',
     department: 'Orthopedics',
     specialty: 'Orthopedic & Spine Surgeon',
     qualifications: ['MBBS', 'MS (Orthopedics)'],
@@ -149,7 +149,7 @@ const verifiedDoctorsSeed = [
     name: 'Dr. Sadia Chowdhury',
     email: 'sadia.chowdhury@caresync.com',
     avatar:
-      'https://ui-avatars.com/api/?name=Sadia+Chowdhury&background=0891B2&color=fff&size=256',
+      'https://caresync-frontend-rho.vercel.app/images/doctors/dr-sadia.jpg',
     department: 'General Medicine',
     specialty: 'Internal Medicine Physician',
     qualifications: ['MBBS', 'FCPS (Medicine)'],

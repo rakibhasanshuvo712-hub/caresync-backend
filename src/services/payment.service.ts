@@ -3,10 +3,59 @@ import { Appointment } from '../models/Appointment';
 import { TimeSlot } from '../models/TimeSlot';
 import { type ITransaction, Transaction } from '../models/Transaction';
 
+export const RESERVED_SLOT_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
 export const getSslBaseUrl = () =>
   env.sslcommerz.isLive
     ? 'https://securepay.sslcommerz.com'
     : 'https://sandbox.sslcommerz.com';
+
+export function logPaymentEvent(
+  level: 'info' | 'warn' | 'error',
+  event: string,
+  details: Record<string, unknown>,
+): void {
+  const entry = JSON.stringify({
+    scope: 'sslcommerz',
+    event,
+    isLive: env.sslcommerz.isLive,
+    timestamp: new Date().toISOString(),
+    ...details,
+  });
+  if (level === 'error') {
+    console.error(entry);
+  } else if (level === 'warn') {
+    console.warn(entry);
+  } else {
+    console.log(entry);
+  }
+}
+
+/**
+ * Releases any TimeSlots stuck in 'Reserved' longer than the TTL (default 15 min)
+ * without a paid appointment back to 'Available'.
+ */
+export async function releaseExpiredReservedSlots(): Promise<number> {
+  const cutoff = new Date(Date.now() - RESERVED_SLOT_TTL_MS);
+  const result = await TimeSlot.updateMany(
+    {
+      status: 'Reserved',
+      $or: [
+        { reservedAt: { $lte: cutoff } },
+        { reservedAt: null, updatedAt: { $lte: cutoff } },
+      ],
+    },
+    {
+      $set: { status: 'Available', reservedAt: null },
+    },
+  );
+  if (result.modifiedCount > 0) {
+    logPaymentEvent('info', 'expired_reserved_slots_released', {
+      releasedCount: result.modifiedCount,
+    });
+  }
+  return result.modifiedCount;
+}
 
 export interface SslValidationResult {
   valid: boolean;
@@ -100,7 +149,7 @@ export async function finalizePaidTransaction(tranId: string) {
   if (appointment) {
     await TimeSlot.findOneAndUpdate(
       { _id: appointment.slotId, status: { $in: ['Available', 'Reserved'] } },
-      { $set: { status: 'Booked' } },
+      { $set: { status: 'Booked', reservedAt: null } },
     );
   }
 
@@ -126,7 +175,7 @@ export async function markTransactionFailedOrCancelled(
       if (nextStatus === 'Cancelled' && appointment.status === 'Pending') {
         await TimeSlot.findOneAndUpdate(
           { _id: appointment.slotId, status: 'Reserved' },
-          { $set: { status: 'Available' } },
+          { $set: { status: 'Available', reservedAt: null } },
         );
       }
     }
