@@ -67,9 +67,20 @@ export const createSlot = asyncHandler(async (req, res) => {
 
   if (!doctor) {
     throw new AppError(
-      'Doctor profile not found for this account.',
+      'Doctor profile not found for this account. Please submit your doctor application first.',
       404,
       'DOCTOR_NOT_FOUND',
+    );
+  }
+
+  if (
+    req.user!.role !== 'admin' &&
+    (!doctor.isVerified || doctor.verificationStatus !== 'verified')
+  ) {
+    throw new AppError(
+      'Your doctor application must be approved by an admin before publishing time slots.',
+      403,
+      'DOCTOR_NOT_VERIFIED',
     );
   }
 

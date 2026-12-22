@@ -1,3 +1,4 @@
+import { User } from '../models/User';
 import { type FilterQuery, Types } from 'mongoose';
 import { Doctor, type IDoctor } from '../models/Doctor';
 import { AppError } from '../utils/AppError';
@@ -108,4 +109,113 @@ export const getDoctorById = asyncHandler(async (req, res) => {
   }
 
   res.status(200).json({ doctor });
+});
+
+export const getMyDoctorProfile = asyncHandler(async (req, res) => {
+  const doctor = await Doctor.findOne({ userId: req.user!.userId }).lean();
+  res.status(200).json({ doctor: doctor || null });
+});
+
+export const upsertMyDoctorApplication = asyncHandler(async (req, res) => {
+  const {
+    name,
+    department,
+    specialty,
+    qualifications,
+    registrationNumber,
+    experienceYears,
+    clinicName,
+    location,
+    consultationFee,
+    bio,
+    licenseDocumentUrl,
+    consultationModes,
+  } = req.body as {
+    name?: string;
+    department: string;
+    specialty: string;
+    qualifications?: string[] | string;
+    registrationNumber: string;
+    experienceYears: number;
+    clinicName: string;
+    location: string;
+    consultationFee: number;
+    bio?: string;
+    licenseDocumentUrl?: string;
+    consultationModes?: ('In-Person' | 'Online')[];
+  };
+
+  const user = await User.findById(req.user!.userId);
+  if (!user) {
+    throw new AppError('User account not found', 404, 'NOT_FOUND');
+  }
+
+  const parsedQuals = Array.isArray(qualifications)
+    ? qualifications.map((q) => q.trim()).filter(Boolean)
+    : typeof qualifications === 'string'
+      ? qualifications
+          .split(',')
+          .map((q) => q.trim())
+          .filter(Boolean)
+      : ['MBBS'];
+
+  const safeModes: ('In-Person' | 'Online')[] =
+    Array.isArray(consultationModes) && consultationModes.length > 0
+      ? consultationModes
+      : ['In-Person', 'Online'];
+
+  let doctor = await Doctor.findOne({ userId: req.user!.userId });
+
+  if (!doctor) {
+    doctor = await Doctor.create({
+      userId: user._id,
+      name: (name || user.name).trim(),
+      email: user.email,
+      avatar: user.avatar,
+      department: department.trim(),
+      specialty: specialty.trim(),
+      qualifications: parsedQuals.length > 0 ? parsedQuals : ['MBBS'],
+      registrationNumber: registrationNumber.trim(),
+      experienceYears: Number(experienceYears) || 1,
+      clinicName: clinicName.trim(),
+      location: location.trim(),
+      consultationFee: Number(consultationFee) || 800,
+      bio: (bio || '').trim(),
+      licenseDocumentUrl: (licenseDocumentUrl || '').trim(),
+      consultationModes: safeModes,
+      isVerified: false,
+      verificationStatus: 'pending',
+    });
+  } else {
+    doctor.name = (name || doctor.name || user.name).trim();
+    doctor.department = department.trim();
+    doctor.specialty = specialty.trim();
+    doctor.qualifications = parsedQuals.length > 0 ? parsedQuals : ['MBBS'];
+    doctor.registrationNumber = registrationNumber.trim();
+    doctor.experienceYears = Number(experienceYears) || 1;
+    doctor.clinicName = clinicName.trim();
+    doctor.location = location.trim();
+    doctor.consultationFee = Number(consultationFee) || 800;
+    doctor.bio = (bio || '').trim();
+    if (licenseDocumentUrl !== undefined) {
+      doctor.licenseDocumentUrl = licenseDocumentUrl.trim();
+    }
+    doctor.consultationModes = safeModes;
+
+    // If previously rejected, re-submitting puts application back into pending review
+    if (doctor.verificationStatus === 'rejected') {
+      doctor.verificationStatus = 'pending';
+      doctor.isVerified = false;
+    }
+
+    await doctor.save();
+  }
+
+  res.status(200).json({
+    doctor,
+    message:
+      doctor.verificationStatus === 'verified'
+        ? 'Doctor profile updated successfully.'
+        : 'Doctor application submitted for admin review.',
+  });
 });
