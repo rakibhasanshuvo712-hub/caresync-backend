@@ -120,11 +120,19 @@ export const googleAuth = asyncHandler(async (req, res) => {
     | undefined;
 
   if (googleClient) {
-    const ticket = await googleClient.verifyIdToken({
-      idToken,
-      audience: env.googleClientId,
-    });
-    payload = ticket.getPayload();
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken,
+        audience: env.googleClientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new AppError(
+        'Invalid or expired Google ID token.',
+        401,
+        'INVALID_GOOGLE_TOKEN',
+      );
+    }
   } else {
     const verifyRes = await fetch(
       `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
@@ -185,6 +193,9 @@ export const googleAuth = asyncHandler(async (req, res) => {
         verificationStatus: 'pending',
       });
     }
+  } else if (!user.googleId && payload.sub) {
+    user.googleId = payload.sub;
+    await user.save();
   }
 
   if (!user.isActive) {
