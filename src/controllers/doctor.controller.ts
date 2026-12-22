@@ -88,6 +88,10 @@ export const listDoctors = asyncHandler(async (req, res) => {
     Doctor.countDocuments(filter),
   ]);
 
+  res.setHeader(
+    'Cache-Control',
+    'public, s-maxage=60, stale-while-revalidate=300',
+  );
   res.status(200).json({
     items,
     total,
@@ -108,6 +112,10 @@ export const getDoctorById = asyncHandler(async (req, res) => {
     throw new AppError('Doctor not found', 404, 'NOT_FOUND');
   }
 
+  res.setHeader(
+    'Cache-Control',
+    'public, s-maxage=60, stale-while-revalidate=300',
+  );
   res.status(200).json({ doctor });
 });
 

@@ -28,6 +28,10 @@ router.get(
     const departments = await Department.find({ isActive: true })
       .sort({ name: 1 })
       .lean();
+    res.setHeader(
+      'Cache-Control',
+      'public, s-maxage=300, stale-while-revalidate=600',
+    );
     res.status(200).json({ departments });
   }),
 );
