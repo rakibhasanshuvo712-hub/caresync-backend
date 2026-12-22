@@ -49,7 +49,7 @@ src/
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| **Admin** | `superadmin@caresync.health` | `CareSync#9284!` |
+| **Admin** | `superadmin@caresync.health` | `CareSync@9284!` |
 | **Doctor / Operator** | `farhana.rahman@caresync.com` | `Doctor@1234` |
 | **Patient (`user`)** | `patient@caresync.com` | `Patient@1234` |
 
