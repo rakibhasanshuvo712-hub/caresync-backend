@@ -102,22 +102,29 @@ export const updateUserRole = asyncHandler(async (req, res) => {
     );
   }
 
-  const user = await User.findByIdAndUpdate(
-    id,
-    { $set: { role } },
-    { new: true, runValidators: true },
-  );
-  if (!user) throw new AppError('User not found', 404);
+  const existingUser = await User.findById(id);
+  if (!existingUser) throw new AppError('User not found', 404);
+
+  if (role === 'admin' && !existingUser.isActive) {
+    throw new AppError(
+      'Cannot grant admin privileges to a banned user account.',
+      400,
+      'ACCOUNT_BANNED',
+    );
+  }
+
+  existingUser.role = role;
+  await existingUser.save();
 
   // Moving a specialist to patient or admin suspends any public doctor listing immediately
   if (role !== 'operator') {
     await Doctor.findOneAndUpdate(
-      { userId: user._id },
+      { userId: existingUser._id },
       { $set: { verificationStatus: 'suspended', isVerified: false } },
     );
   }
 
-  res.status(200).json({ role: user.role, user: user.toJSON() });
+  res.status(200).json({ role: existingUser.role, user: existingUser.toJSON() });
 });
 
 export const updateUserStatus = asyncHandler(async (req, res) => {
