@@ -15,16 +15,25 @@ export async function getOperatorAnalyticsData(
   doctorIdParam?: string,
 ) {
   let matchFilter: Record<string, unknown> = {};
+  let reviewMatchFilter: Record<string, unknown> = {};
   let doctorRating = 4.8;
 
   if (role === 'operator') {
     const doctorUserId = new Types.ObjectId(userId);
     matchFilter = { doctorUserId };
-    const doc = await Doctor.findOne({ userId: doctorUserId }).select('rating').lean();
-    if (doc) doctorRating = doc.rating;
+    const doc = await Doctor.findOne({ userId: doctorUserId })
+      .select('_id rating')
+      .lean();
+    if (doc) {
+      doctorRating = doc.rating;
+      reviewMatchFilter = { doctorId: doc._id };
+    } else {
+      reviewMatchFilter = { doctorId: { $in: [] } };
+    }
   } else if (doctorIdParam && Types.ObjectId.isValid(doctorIdParam)) {
     const doctorObjId = new Types.ObjectId(doctorIdParam);
     matchFilter = { doctorId: doctorObjId };
+    reviewMatchFilter = { doctorId: doctorObjId };
     const doc = await Doctor.findById(doctorObjId).select('rating').lean();
     if (doc) doctorRating = doc.rating;
   }
@@ -101,6 +110,7 @@ export async function getOperatorAnalyticsData(
       },
     ]),
     Review.aggregate([
+      { $match: reviewMatchFilter },
       {
         $group: {
           _id: null,
@@ -166,7 +176,10 @@ export async function getAdminAnalyticsData() {
     User.countDocuments(),
     Doctor.countDocuments(),
     Doctor.countDocuments({ isVerified: true, verificationStatus: 'verified' }),
-    Doctor.countDocuments({ verificationStatus: 'pending' }),
+    Doctor.countDocuments({
+      verificationStatus: 'pending',
+      registrationNumber: { $not: /^PENDING-/i },
+    }),
     Appointment.countDocuments({
       status: { $in: ['Pending', 'Confirmed', 'In-Progress'] },
     }),
@@ -186,6 +199,7 @@ export async function getAdminAnalyticsData() {
           month: '$_id',
           revenue: { $round: ['$revenue', 2] },
           transactions: 1,
+          appointments: '$transactions',
         },
       },
       { $sort: { month: 1 } },
@@ -207,6 +221,7 @@ export async function getAdminAnalyticsData() {
           _id: 0,
           department: '$_id',
           bookings: 1,
+          appointments: '$bookings',
           revenue: { $round: ['$revenue', 2] },
         },
       },

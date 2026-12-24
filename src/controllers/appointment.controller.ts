@@ -37,6 +37,33 @@ export const createAppointment = asyncHandler(async (req, res) => {
   if (!doctor) throw new AppError('Doctor not found', 404);
   if (!slot) throw new AppError('Time slot not found', 404);
 
+  if (!doctor.isVerified || doctor.verificationStatus !== 'verified') {
+    throw new AppError(
+      'This specialist is not currently verified or accepting bookings.',
+      403,
+      'DOCTOR_NOT_VERIFIED',
+    );
+  }
+
+  if (doctor.userId.toString() === req.user!.userId) {
+    throw new AppError(
+      'You cannot book an appointment with yourself.',
+      400,
+      'CANNOT_BOOK_SELF',
+    );
+  }
+
+  const doctorAccount = await User.findById(doctor.userId)
+    .select('isActive')
+    .lean();
+  if (!doctorAccount || !doctorAccount.isActive) {
+    throw new AppError(
+      'This specialist is temporarily unavailable for booking.',
+      403,
+      'DOCTOR_UNAVAILABLE',
+    );
+  }
+
   if (slot.doctorId.toString() !== doctor._id.toString()) {
     throw new AppError('Slot does not belong to the specified doctor.', 400);
   }
@@ -101,6 +128,10 @@ export const createAppointment = asyncHandler(async (req, res) => {
     status: 'Pending',
     attendance: 'Pending',
     paymentStatus: 'Unpaid',
+  });
+
+  await TimeSlot.findByIdAndUpdate(reservedSlot._id, {
+    $set: { appointmentId: appointment._id },
   });
 
   res.status(201).json({ appointment });
@@ -171,7 +202,7 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
   await appointment.save();
 
   await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-    $set: { status: 'Available', reservedAt: null },
+    $set: { status: 'Available', reservedAt: null, appointmentId: null },
   });
 
   res.status(200).json({ appointment });
@@ -198,13 +229,33 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
     attendance?: 'Pending' | 'Present' | 'No-Show';
   };
 
+  if (status && req.user!.role !== 'admin') {
+    if (appointment.status === 'Cancelled' && status !== 'Cancelled') {
+      throw new AppError(
+        'Cancelled appointments cannot be reopened.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+    if (
+      appointment.status === 'Completed' &&
+      status !== 'Completed'
+    ) {
+      throw new AppError(
+        'Completed appointments cannot be reverted.',
+        409,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+  }
+
   if (status) appointment.status = status;
   if (attendance) appointment.attendance = attendance;
   await appointment.save();
 
   if (status === 'Cancelled') {
     await TimeSlot.findByIdAndUpdate(appointment.slotId, {
-      $set: { status: 'Available', reservedAt: null },
+      $set: { status: 'Available', reservedAt: null, appointmentId: null },
     });
   }
 

@@ -46,7 +46,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
 });
 
 export const getSavedDoctors = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user!.userId).populate('savedDoctors');
+  const user = await User.findById(req.user!.userId).populate({
+    path: 'savedDoctors',
+    match: { isVerified: true, verificationStatus: 'verified' },
+    select: '-email -licenseDocumentUrl -rejectionReason',
+  });
   if (!user) throw new AppError('User not found', 404, 'NOT_FOUND');
   res.status(200).json({ doctors: user.savedDoctors });
 });
@@ -55,11 +59,6 @@ export const toggleSavedDoctor = asyncHandler(async (req, res) => {
   const doctorId = String(req.params.doctorId);
   if (!Types.ObjectId.isValid(doctorId)) {
     throw new AppError('Invalid doctor ID', 400, 'INVALID_ID');
-  }
-
-  const doctor = await Doctor.findById(doctorId);
-  if (!doctor) {
-    throw new AppError('Doctor not found', 404, 'NOT_FOUND');
   }
 
   const user = await User.findById(req.user!.userId);
@@ -71,6 +70,12 @@ export const toggleSavedDoctor = asyncHandler(async (req, res) => {
     user.savedDoctors.splice(idx, 1);
     saved = false;
   } else {
+    const doctor = await Doctor.findById(doctorId)
+      .select('isVerified verificationStatus')
+      .lean();
+    if (!doctor || !doctor.isVerified || doctor.verificationStatus !== 'verified') {
+      throw new AppError('Doctor not found or not verified.', 404, 'NOT_FOUND');
+    }
     user.savedDoctors.push(new Types.ObjectId(doctorId));
     saved = true;
   }

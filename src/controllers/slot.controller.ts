@@ -18,7 +18,22 @@ export const listSlots = asyncHandler(async (req, res) => {
     if (!Types.ObjectId.isValid(doctorId)) {
       throw new AppError('Invalid doctorId', 400, 'INVALID_ID');
     }
+    const doctor = await Doctor.findById(doctorId)
+      .select('isVerified verificationStatus')
+      .lean();
+    if (!doctor || !doctor.isVerified || doctor.verificationStatus !== 'verified') {
+      res.status(200).json({ slots: [] });
+      return;
+    }
     filter.doctorId = new Types.ObjectId(doctorId);
+  } else {
+    const verifiedDoctors = await Doctor.find({
+      isVerified: true,
+      verificationStatus: 'verified',
+    })
+      .select('_id')
+      .lean();
+    filter.doctorId = { $in: verifiedDoctors.map((d) => d._id) };
   }
   if (date) filter.date = date;
   if (mode && ['In-Person', 'Online'].includes(mode)) {
@@ -47,6 +62,7 @@ export const getMySlots = asyncHandler(async (req, res) => {
     .sort({ date: 1, startTime: 1 })
     .lean();
 
+  res.setHeader('Cache-Control', 'private, no-store');
   res.status(200).json({ slots });
 });
 

@@ -12,12 +12,21 @@ const passwordSchema = z
   .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
   .regex(/[a-z]/, 'Password must contain at least one lowercase letter');
 
+const safeAvatarUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine(
+    (val) => val.startsWith('https://') || val.startsWith('http://'),
+    'Avatar URL must start with https:// or http://',
+  );
+
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().toLowerCase(),
   password: passwordSchema,
   role: z.enum(['user', 'operator']).default('user'),
-  avatar: z.string().url().optional().or(z.literal('')),
+  avatar: safeAvatarUrl.optional().or(z.literal('')),
 });
 
 const loginSchema = z.object({

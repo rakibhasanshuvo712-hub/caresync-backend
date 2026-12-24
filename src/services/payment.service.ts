@@ -46,7 +46,7 @@ export async function releaseExpiredReservedSlots(): Promise<number> {
       ],
     },
     {
-      $set: { status: 'Available', reservedAt: null },
+      $set: { status: 'Available', reservedAt: null, appointmentId: null },
     },
   );
   if (result.modifiedCount > 0) {
@@ -175,7 +175,7 @@ export async function markTransactionFailedOrCancelled(
       if (nextStatus === 'Cancelled' && appointment.status === 'Pending') {
         await TimeSlot.findOneAndUpdate(
           { _id: appointment.slotId, status: 'Reserved' },
-          { $set: { status: 'Available', reservedAt: null } },
+          { $set: { status: 'Available', reservedAt: null, appointmentId: null } },
         );
       }
     }

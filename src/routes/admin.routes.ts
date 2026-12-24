@@ -16,7 +16,7 @@ const router = Router();
 
 const verifySchema = z.object({
   verificationStatus: z.enum(['pending', 'verified', 'rejected', 'suspended']),
-  isVerified: z.boolean().optional(),
+  rejectionReason: z.string().trim().max(500).optional(),
 });
 
 const roleSchema = z.object({

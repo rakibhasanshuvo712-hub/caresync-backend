@@ -19,6 +19,7 @@ export const getAdminDoctors = asyncHandler(async (req, res) => {
   }
 
   const doctors = await Doctor.find(filter).sort({ createdAt: -1 }).lean();
+  res.setHeader('Cache-Control', 'private, no-store');
   res.status(200).json({ doctors });
 });
 
@@ -28,37 +29,45 @@ export const verifyDoctor = asyncHandler(async (req, res) => {
     throw new AppError('Invalid doctor ID', 400, 'INVALID_ID');
   }
 
-  const { verificationStatus, isVerified } = req.body as {
+  const { verificationStatus, rejectionReason } = req.body as {
     verificationStatus: 'pending' | 'verified' | 'rejected' | 'suspended';
-    isVerified?: boolean;
+    rejectionReason?: string;
   };
 
-  const nextIsVerified =
-    isVerified !== undefined ? isVerified : verificationStatus === 'verified';
+  const existingDoctor = await Doctor.findById(id);
+  if (!existingDoctor) throw new AppError('Doctor not found', 404);
 
-  const doctor = await Doctor.findByIdAndUpdate(
-    id,
-    {
-      $set: {
-        verificationStatus,
-        isVerified: nextIsVerified,
-      },
-    },
-    { new: true, runValidators: true },
-  );
-
-  if (!doctor) throw new AppError('Doctor not found', 404);
-
-  if (verificationStatus === 'suspended') {
-    await User.findByIdAndUpdate(doctor.userId, { $set: { isActive: false } });
-  } else if (verificationStatus === 'verified') {
-    await User.findByIdAndUpdate(doctor.userId, { $set: { isActive: true } });
+  const owner = await User.findById(existingDoctor.userId);
+  if (verificationStatus === 'verified') {
+    if (!owner) {
+      throw new AppError('Associated user account not found.', 404, 'USER_NOT_FOUND');
+    }
+    if (!owner.isActive) {
+      throw new AppError(
+        'Cannot verify a banned user account. Unban the user in Users & Access first.',
+        409,
+        'ACCOUNT_BANNED',
+      );
+    }
+    if (owner.role === 'user') {
+      owner.role = 'operator';
+      await owner.save();
+    }
   }
 
+  existingDoctor.verificationStatus = verificationStatus;
+  existingDoctor.isVerified = verificationStatus === 'verified';
+  if (verificationStatus === 'rejected') {
+    existingDoctor.rejectionReason = rejectionReason?.trim() || undefined;
+  } else {
+    existingDoctor.rejectionReason = undefined;
+  }
+  await existingDoctor.save();
+
   res.status(200).json({
-    verificationStatus: doctor.verificationStatus,
-    isVerified: doctor.isVerified,
-    doctor,
+    verificationStatus: existingDoctor.verificationStatus,
+    isVerified: existingDoctor.isVerified,
+    doctor: existingDoctor,
   });
 });
 
@@ -67,6 +76,7 @@ export const getAdminUsers = asyncHandler(async (_req, res) => {
     .select('-passwordHash')
     .sort({ createdAt: -1 })
     .lean();
+  res.setHeader('Cache-Control', 'private, no-store');
   res.status(200).json({ users });
 });
 
@@ -77,12 +87,28 @@ export const updateUserRole = asyncHandler(async (req, res) => {
   }
 
   const { role } = req.body as { role: 'user' | 'operator' | 'admin' };
+  if (id === req.user!.userId && role !== 'admin') {
+    throw new AppError(
+      'You cannot remove your own admin privileges.',
+      400,
+      'CANNOT_DEMOTE_SELF',
+    );
+  }
+
   const user = await User.findByIdAndUpdate(
     id,
     { $set: { role } },
     { new: true, runValidators: true },
   );
   if (!user) throw new AppError('User not found', 404);
+
+  // Demoting a specialist back to patient suspends any public doctor listing immediately
+  if (role === 'user') {
+    await Doctor.findOneAndUpdate(
+      { userId: user._id },
+      { $set: { verificationStatus: 'suspended', isVerified: false } },
+    );
+  }
 
   res.status(200).json({ role: user.role, user: user.toJSON() });
 });
@@ -109,18 +135,26 @@ export const updateUserStatus = asyncHandler(async (req, res) => {
   );
   if (!user) throw new AppError('User not found', 404);
 
+  let doctorSuspended = false;
   if (!isActive && user.role === 'operator') {
     await Doctor.findOneAndUpdate(
       { userId: user._id },
       { $set: { verificationStatus: 'suspended', isVerified: false } },
     );
+  } else if (isActive && user.role === 'operator') {
+    const doc = await Doctor.findOne({ userId: user._id })
+      .select('verificationStatus')
+      .lean();
+    doctorSuspended = doc?.verificationStatus === 'suspended';
   }
 
   res.status(200).json({
     isActive: user.isActive,
     user: user.toJSON(),
     message: isActive
-      ? `${user.name} has been unbanned.`
+      ? doctorSuspended
+        ? `${user.name} has been unbanned. Reactivate their listing in Doctor Verification if approved.`
+        : `${user.name} has been unbanned.`
       : `${user.name} has been banned.`,
   });
 });

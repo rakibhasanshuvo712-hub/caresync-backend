@@ -1,7 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import { env } from '../config/env';
-import { Doctor } from '../models/Doctor';
 import { User } from '../models/User';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -45,29 +44,6 @@ export const register = asyncHandler(async (req, res) => {
     avatar: avatarUrl,
     authProvider: 'local',
   });
-
-  if (assignedRole === 'operator') {
-    await Doctor.create({
-      userId: user._id,
-      name: user.name,
-      email: user.email,
-      avatar: user.avatar,
-      department: 'General Medicine',
-      specialty: 'Medical Specialist',
-      qualifications: ['MBBS'],
-      registrationNumber: `PENDING-${Date.now().toString().slice(-6)}`,
-      experienceYears: 1,
-      clinicName: 'CareSync Partner Clinic',
-      location: 'Dhaka, Bangladesh',
-      consultationFee: 1000,
-      rating: 4.8,
-      reviewCount: 0,
-      bio: '',
-      consultationModes: ['In-Person', 'Online'],
-      isVerified: false,
-      verificationStatus: 'pending',
-    });
-  }
 
   const token = signToken({
     userId: user._id.toString(),
@@ -205,27 +181,6 @@ export const googleAuth = asyncHandler(async (req, res) => {
         payload.picture ||
         `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=0D9488&color=fff`,
     });
-
-    if (assignedRole === 'operator') {
-      await Doctor.create({
-        userId: user._id,
-        name: user.name,
-        email: user.email,
-        avatar: user.avatar,
-        department: 'General Medicine',
-        specialty: 'Medical Specialist',
-        qualifications: ['MBBS'],
-        registrationNumber: `PENDING-${Date.now().toString().slice(-6)}`,
-        experienceYears: 1,
-        clinicName: 'CareSync Partner Clinic',
-        location: 'Dhaka, Bangladesh',
-        consultationFee: 1000,
-        rating: 4.8,
-        reviewCount: 0,
-        isVerified: false,
-        verificationStatus: 'pending',
-      });
-    }
   } else if (!user.googleId && payload.sub) {
     user.googleId = payload.sub;
     await user.save();
@@ -251,13 +206,11 @@ export const googleAuth = asyncHandler(async (req, res) => {
 });
 
 export const getMe = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user!.userId).populate(
-    'savedDoctors',
-    'name department specialty avatar consultationFee location rating isVerified',
-  );
+  const user = await User.findById(req.user!.userId);
   if (!user) {
     throw new AppError('User not found', 404, 'NOT_FOUND');
   }
+  res.setHeader('Cache-Control', 'private, no-store');
   res.status(200).json({ user: user.toJSON() });
 });
 

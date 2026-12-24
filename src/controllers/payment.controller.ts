@@ -62,6 +62,14 @@ export const initPayment = asyncHandler(async (req, res) => {
     throw new AppError('Appointment is already paid.', 409, 'ALREADY_PAID');
   }
 
+  if (appointment.status === 'Cancelled') {
+    throw new AppError(
+      'Cannot initiate payment for a cancelled appointment.',
+      409,
+      'APPOINTMENT_CANCELLED',
+    );
+  }
+
   if (!env.sslcommerz.storeId || !env.sslcommerz.storePass) {
     logPaymentEvent('error', 'init_missing_credentials', {
       appointmentId,

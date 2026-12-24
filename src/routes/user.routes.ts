@@ -10,11 +10,20 @@ import { validateBody } from '../middleware/validate';
 
 const router = Router();
 
+const safeAvatarUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine(
+    (val) => val.startsWith('https://') || val.startsWith('http://'),
+    'Avatar URL must start with https:// or http://',
+  );
+
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   phone: z.string().trim().max(30).optional(),
   bio: z.string().trim().max(1000).optional(),
-  avatar: z.string().url().optional().or(z.literal('')),
+  avatar: safeAvatarUrl.optional().or(z.literal('')),
   clinicAffiliation: z.string().trim().max(160).optional(),
   location: z.string().trim().max(160).optional(),
 });

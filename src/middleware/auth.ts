@@ -75,6 +75,38 @@ export async function authenticate(
 }
 
 /**
+ * Optional JWT Authentication Middleware.
+ * Populates req.user when a valid active token is present; otherwise continues anonymously.
+ */
+export async function optionalAuthenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const token = extractToken(req);
+    if (!token) {
+      next();
+      return;
+    }
+
+    const decoded = verifyToken(token);
+    const user = await User.findById(decoded.userId).select('name email role isActive');
+    if (user && user.isActive) {
+      req.user = {
+        userId: user._id.toString(),
+        email: user.email,
+        role: user.role,
+        name: user.name,
+      };
+    }
+  } catch {
+    // Treat invalid/expired optional tokens as anonymous
+  }
+  next();
+}
+
+/**
  * Challenge 3: Role-Based Authorization Middleware.
  * Checks req.user.role (user | operator | admin); returns 403 if unauthorized.
  */
