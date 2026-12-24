@@ -54,9 +54,13 @@ export const createAppointment = asyncHandler(async (req, res) => {
   }
 
   const doctorAccount = await User.findById(doctor.userId)
-    .select('isActive')
+    .select('role isActive')
     .lean();
-  if (!doctorAccount || !doctorAccount.isActive) {
+  if (
+    !doctorAccount ||
+    !doctorAccount.isActive ||
+    doctorAccount.role !== 'operator'
+  ) {
     throw new AppError(
       'This specialist is temporarily unavailable for booking.',
       403,

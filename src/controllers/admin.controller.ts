@@ -49,6 +49,13 @@ export const verifyDoctor = asyncHandler(async (req, res) => {
         'ACCOUNT_BANNED',
       );
     }
+    if (owner.role === 'admin') {
+      throw new AppError(
+        'Admin accounts cannot be verified as public doctors. Use a separate doctor (operator) account.',
+        400,
+        'ADMIN_CANNOT_BE_DOCTOR',
+      );
+    }
     if (owner.role === 'user') {
       owner.role = 'operator';
       await owner.save();
@@ -102,8 +109,8 @@ export const updateUserRole = asyncHandler(async (req, res) => {
   );
   if (!user) throw new AppError('User not found', 404);
 
-  // Demoting a specialist back to patient suspends any public doctor listing immediately
-  if (role === 'user') {
+  // Moving a specialist to patient or admin suspends any public doctor listing immediately
+  if (role !== 'operator') {
     await Doctor.findOneAndUpdate(
       { userId: user._id },
       { $set: { verificationStatus: 'suspended', isVerified: false } },

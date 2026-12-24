@@ -35,11 +35,11 @@ const applicationSchema = z.object({
   consultationModes: z.array(z.enum(['In-Person', 'Online'])).optional(),
 });
 
-router.get('/me', authenticate, authorize('operator', 'admin'), getMyDoctorProfile);
+router.get('/me', authenticate, authorize('operator'), getMyDoctorProfile);
 router.put(
   '/me',
   authenticate,
-  authorize('operator', 'admin'),
+  authorize('operator'),
   validateBody(applicationSchema),
   upsertMyDoctorApplication,
 );

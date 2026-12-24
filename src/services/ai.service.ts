@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../config/env';
 import { Doctor } from '../models/Doctor';
+import { User } from '../models/User';
 
 export type UrgencyLevel = 'Routine' | 'Prompt' | 'Emergency';
 
@@ -300,9 +301,15 @@ If the user mentions red-flag symptoms (severe chest pain, difficulty breathing,
     reply = `${reply}\n\n${DISCLAIMER}`;
   }
 
+  const activeOperators = await User.find({
+    role: 'operator',
+    isActive: true,
+  }).distinct('_id');
+
   const suggestedDoctors = await Doctor.find({
     isVerified: true,
     verificationStatus: 'verified',
+    userId: { $in: activeOperators },
     department: recommendedDepartment,
   })
     .select('_id name specialty department consultationFee rating clinicName')

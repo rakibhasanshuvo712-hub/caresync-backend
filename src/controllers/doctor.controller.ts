@@ -24,9 +24,14 @@ export const listDoctors = asyncHandler(async (req, res) => {
     verifiedOnly = 'true',
   } = req.query as Record<string, string | undefined>;
 
+  const nonOperatorUserIds = await User.find({
+    $or: [{ role: { $ne: 'operator' } }, { isActive: false }],
+  }).distinct('_id');
+
   const filter: FilterQuery<IDoctor> = {
     isVerified: true,
     verificationStatus: 'verified',
+    userId: { $nin: nonOperatorUserIds },
   };
 
   void verifiedOnly;
@@ -117,8 +122,14 @@ export const getDoctorById = asyncHandler(async (req, res) => {
 
   const isAdmin = req.user?.role === 'admin';
   const isOwner = req.user?.userId === doctor.userId.toString();
+  const owner = await User.findById(doctor.userId)
+    .select('role isActive')
+    .lean();
   const isPubliclyVisible =
-    doctor.isVerified && doctor.verificationStatus === 'verified';
+    doctor.isVerified &&
+    doctor.verificationStatus === 'verified' &&
+    owner?.role === 'operator' &&
+    owner?.isActive === true;
 
   if (!isPubliclyVisible && !isAdmin && !isOwner) {
     throw new AppError('Doctor not found', 404, 'NOT_FOUND');
@@ -137,7 +148,7 @@ export const getDoctorById = asyncHandler(async (req, res) => {
 
   res.setHeader(
     'Cache-Control',
-    'public, s-maxage=60, stale-while-revalidate=300',
+    'private, no-store',
   );
   res.status(200).json({ doctor: publicDoctor });
 });
@@ -180,6 +191,13 @@ export const upsertMyDoctorApplication = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user!.userId);
   if (!user) {
     throw new AppError('User account not found', 404, 'NOT_FOUND');
+  }
+  if (user.role !== 'operator') {
+    throw new AppError(
+      'Only specialist (operator) accounts can submit or edit a doctor profile.',
+      403,
+      'FORBIDDEN',
+    );
   }
 
   const parsedQuals = Array.isArray(qualifications)

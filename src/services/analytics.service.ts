@@ -179,6 +179,9 @@ export async function getAdminAnalyticsData() {
     Doctor.countDocuments({
       verificationStatus: 'pending',
       registrationNumber: { $not: /^PENDING-/i },
+      userId: {
+        $nin: await User.find({ role: { $ne: 'operator' } }).distinct('_id'),
+      },
     }),
     Appointment.countDocuments({
       status: { $in: ['Pending', 'Confirmed', 'In-Progress'] },

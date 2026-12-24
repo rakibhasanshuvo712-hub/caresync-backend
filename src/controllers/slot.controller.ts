@@ -1,6 +1,7 @@
 import { type FilterQuery, Types } from 'mongoose';
 import { Doctor } from '../models/Doctor';
 import { type ITimeSlot, TimeSlot } from '../models/TimeSlot';
+import { User } from '../models/User';
 import { releaseExpiredReservedSlots } from '../services/payment.service';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -19,17 +20,29 @@ export const listSlots = asyncHandler(async (req, res) => {
       throw new AppError('Invalid doctorId', 400, 'INVALID_ID');
     }
     const doctor = await Doctor.findById(doctorId)
-      .select('isVerified verificationStatus')
+      .select('userId isVerified verificationStatus')
       .lean();
     if (!doctor || !doctor.isVerified || doctor.verificationStatus !== 'verified') {
       res.status(200).json({ slots: [] });
       return;
     }
+    const owner = await User.findById(doctor.userId)
+      .select('role isActive')
+      .lean();
+    if (!owner || owner.role !== 'operator' || !owner.isActive) {
+      res.status(200).json({ slots: [] });
+      return;
+    }
     filter.doctorId = new Types.ObjectId(doctorId);
   } else {
+    const activeOperators = await User.find({
+      role: 'operator',
+      isActive: true,
+    }).distinct('_id');
     const verifiedDoctors = await Doctor.find({
       isVerified: true,
       verificationStatus: 'verified',
+      userId: { $in: activeOperators },
     })
       .select('_id')
       .lean();
@@ -76,14 +89,18 @@ export const createSlot = asyncHandler(async (req, res) => {
     doctorId?: string;
   };
 
-  let doctor = await Doctor.findOne({ userId: req.user!.userId });
-  if (!doctor && req.user!.role === 'admin' && doctorId && Types.ObjectId.isValid(doctorId)) {
-    doctor = await Doctor.findById(doctorId);
-  }
+  let doctor =
+    req.user!.role === 'admin'
+      ? doctorId && Types.ObjectId.isValid(doctorId)
+        ? await Doctor.findById(doctorId)
+        : null
+      : await Doctor.findOne({ userId: req.user!.userId });
 
   if (!doctor) {
     throw new AppError(
-      'Doctor profile not found for this account. Please submit your doctor application first.',
+      req.user!.role === 'admin'
+        ? 'Select a valid verified doctor account when creating slots as admin.'
+        : 'Doctor profile not found for this account. Please submit your doctor application first.',
       404,
       'DOCTOR_NOT_FOUND',
     );
